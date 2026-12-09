@@ -110,6 +110,24 @@ export default function HomePage() {
     setBusy(false);
   }
 
+  async function resendConfirmation() {
+    if (!supabase || !form.email.trim()) {
+      setMessageType("error");
+      setMessage("Digite seu e-mail no campo acima antes de solicitar a confirmação.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: form.email.trim(),
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback` }
+    });
+    setMessageType(error ? "error" : "success");
+    setMessage(error ? error.message : "Novo e-mail de confirmação solicitado. Confira sua caixa de entrada e o spam.");
+    setBusy(false);
+  }
+
   async function logout() {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -191,6 +209,7 @@ export default function HomePage() {
               <div className="field"><label>Senha</label><input type="password" name="password" value={form.password} onChange={updateField} required minLength={6} placeholder="Mínimo de 6 caracteres" /></div>
               <button className="button full" type="submit" disabled={busy || !supabase}>{busy ? "Aguarde..." : mode === "signup" ? "Criar minha conta" : "Entrar"}</button>
             </form>
+            {mode === "login" && <button className="button secondary full" type="button" onClick={resendConfirmation} disabled={busy || !supabase}>Reenviar e-mail de confirmação</button>}
             <p className="small">Se o cadastro exigir confirmação, você receberá um e-mail do Supabase. Seus dados são protegidos pelas regras de acesso do banco.</p>
           </div>
         </section>
