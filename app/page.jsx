@@ -78,6 +78,7 @@ export default function HomePage() {
         email: form.email.trim(),
         password: form.password,
         options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
           data: {
             full_name: form.full_name.trim(),
             cpf: form.cpf.trim(),
