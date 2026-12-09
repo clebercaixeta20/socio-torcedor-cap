@@ -1,0 +1,211 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { getSupabase } from "@/lib/supabase";
+
+const supabase = getSupabase();
+
+function money(cents) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format((Number(cents) || 0) / 100);
+}
+
+export default function HomePage() {
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [plans, setPlans] = useState([]);
+  const [offers, setOffers] = useState([]);
+  const [membership, setMembership] = useState(null);
+  const [mode, setMode] = useState("login");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState("notice");
+  const [form, setForm] = useState({ full_name: "", cpf: "", phone: "", email: "", password: "" });
+
+  async function loadPublicData() {
+    if (!supabase) return;
+    const [planResult, offerResult] = await Promise.all([
+      supabase.from("plans").select("id,name,description,monthly_price_cents").eq("active", true),
+      supabase.from("offers").select("id,title,description,discount_type,discount_value,terms").eq("active", true)
+    ]);
+    if (!planResult.error) setPlans(planResult.data || []);
+    if (!offerResult.error) setOffers(offerResult.data || []);
+  }
+
+  async function loadAccount(currentUser) {
+    if (!supabase || !currentUser) return;
+    const { data: profileData } = await supabase.from("profiles").select("full_name,cpf,phone,role,status").eq("id", currentUser.id).maybeSingle();
+    setProfile(profileData || null);
+    const { data: membershipData } = await supabase.from("memberships").select("id,status,starts_at,ends_at,plan_id").eq("member_id", currentUser.id).limit(1).maybeSingle();
+    if (membershipData) {
+      const { data: planData } = await supabase.from("plans").select("name,monthly_price_cents").eq("id", membershipData.plan_id).maybeSingle();
+      setMembership({ ...membershipData, plan: planData || null });
+    } else {
+      setMembership(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!supabase) return;
+    loadPublicData();
+    supabase.auth.getSession().then(({ data }) => {
+      const current = data.session?.user || null;
+      setUser(current);
+      if (current) loadAccount(current);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const current = session?.user || null;
+      setUser(current);
+      if (current) loadAccount(current);
+      else {
+        setProfile(null);
+        setMembership(null);
+      }
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  function updateField(event) {
+    setForm((old) => ({ ...old, [event.target.name]: event.target.value }));
+  }
+
+  async function submitAuth(event) {
+    event.preventDefault();
+    if (!supabase) return;
+    setBusy(true);
+    setMessage("");
+    if (mode === "signup") {
+      const { data, error } = await supabase.auth.signUp({
+        email: form.email.trim(),
+        password: form.password,
+        options: {
+          data: {
+            full_name: form.full_name.trim(),
+            cpf: form.cpf.trim(),
+            phone: form.phone.trim()
+          }
+        }
+      });
+      if (error) {
+        setMessageType("error");
+        setMessage(error.message);
+      } else if (!data.session) {
+        setMessageType("success");
+        setMessage("Cadastro iniciado! Confira seu e-mail para confirmar a conta e depois entre no sistema.");
+        setMode("login");
+      } else {
+        setMessageType("success");
+        setMessage("Cadastro realizado. Bem-vindo ao Sócio Torcedor CAP!");
+      }
+    } else {
+      const { error } = await supabase.auth.signInWithPassword({ email: form.email.trim(), password: form.password });
+      if (error) {
+        setMessageType("error");
+        setMessage("Não foi possível entrar. Confira seu e-mail e sua senha.");
+      } else {
+        setMessageType("success");
+        setMessage("Acesso realizado com sucesso.");
+      }
+    }
+    setBusy(false);
+  }
+
+  async function logout() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setMessage("Você saiu da sua conta.");
+    setMessageType("notice");
+  }
+
+  const role = profile?.role || "member";
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="mark">CAP</div>
+          <div>
+            <h1>SÓCIO TORCEDOR CAP</h1>
+            <p>Clube Atlético Patrocinense</p>
+          </div>
+        </div>
+        <div className="top-actions">
+          {user ? <button className="button secondary" onClick={logout}>Sair</button> : <button className="button" onClick={() => document.getElementById("acesso")?.scrollIntoView({ behavior: "smooth" })}>Entrar / Cadastrar</button>}
+        </div>
+      </header>
+
+      <section className="hero">
+        <div>
+          <div className="eyebrow">Nossa paixão nos une</div>
+          <h2>Juntos pelo CAP.<br />Sempre mais fortes.</h2>
+          <p>Faça parte do programa Sócio Torcedor, acompanhe seus benefícios e fortaleça o Clube Atlético Patrocinense. Uma nova forma de estar ainda mais perto do nosso time.</p>
+          <button className="button" onClick={() => document.getElementById(user ? "painel" : "acesso")?.scrollIntoView({ behavior: "smooth" })}>{user ? "Acessar minha área" : "Quero ser sócio"}</button>
+        </div>
+        <div className="hero-panel">
+          <div className="eyebrow">Clube Atlético Patrocinense</div>
+          <strong>O CAP é nossa paixão.</strong>
+          <p>Este é o ambiente digital do torcedor. Cadastre-se para acompanhar sua conta e, quando os planos forem publicados pelo clube, escolher a modalidade de associação.</p>
+          <div className="notice">Os valores e benefícios oficiais serão exibidos após validação e publicação pela administração do clube.</div>
+        </div>
+      </section>
+
+      {!supabase && <div className="notice error">A conexão com o Supabase ainda não está configurada. Verifique as variáveis públicas na Vercel.</div>}
+      {message && <div className={"notice " + (messageType === "success" ? "success" : messageType === "error" ? "error" : "")}>{message}</div>}
+
+      {user ? (
+        <section className="section" id="painel">
+          <div className="dashboard-head">
+            <div className="eyebrow">Área do torcedor</div>
+            <h2>Olá, {profile?.full_name || user.email}</h2>
+            <p>Bem-vindo à sua área do Sócio Torcedor CAP.</p>
+          </div>
+          <div className="stats">
+            <div className="stat"><span>Perfil</span><strong>{role === "admin" ? "Administrador" : role === "merchant" ? "Parceiro" : "Torcedor"}</strong></div>
+            <div className="stat"><span>Status da conta</span><strong>{profile?.status || "Em cadastro"}</strong></div>
+            <div className="stat"><span>Associação</span><strong>{membership ? membership.status : "Ainda não associado"}</strong></div>
+          </div>
+          <div className="section">
+            <div className="section-head"><div><h3>Minha associação</h3><p>Informações da sua situação no programa.</p></div></div>
+            <div className="card">
+              {membership ? <><h4>{membership.plan?.name || "Plano do sócio"}</h4><p>Status: {membership.status}</p><p>Mensalidade: {membership.plan ? money(membership.plan.monthly_price_cents) : "Consulte a administração"}</p></> : <><h4>Você ainda não possui um plano ativo.</h4><p>Quando os planos oficiais forem publicados, você poderá escolher sua modalidade por aqui.</p></>}
+            </div>
+          </div>
+          {(role === "merchant" || role === "admin") && <div className="section"><div className="section-head"><div><h3>Área do parceiro</h3><p>Espaço reservado para estabelecimentos parceiros.</p></div></div><div className="notice">Seu perfil possui acesso de parceiro. O cadastro de ofertas e a validação de benefícios serão liberados após a configuração das permissões de segurança.</div></div>}
+          {role === "admin" && <div className="section"><div className="section-head"><div><h3>Painel administrativo</h3><p>Gestão do programa.</p></div></div><div className="notice">O painel administrativo será ativado após a implantação das permissões exclusivas de administrador e dos controles de auditoria.</div></div>}
+        </section>
+      ) : (
+        <section className="auth-wrap section" id="acesso">
+          <div className="panel">
+            <div className="section-head"><div><h3>Acesse sua conta</h3><p>Entre ou crie seu cadastro de torcedor.</p></div></div>
+            <div className="tabs">
+              <button className={"tab " + (mode === "login" ? "active" : "")} onClick={() => { setMode("login"); setMessage(""); }}>Entrar</button>
+              <button className={"tab " + (mode === "signup" ? "active" : "")} onClick={() => { setMode("signup"); setMessage(""); }}>Criar cadastro</button>
+            </div>
+            <form onSubmit={submitAuth}>
+              {mode === "signup" && <>
+                <div className="field"><label>Nome completo</label><input name="full_name" value={form.full_name} onChange={updateField} required placeholder="Seu nome" /></div>
+                <div className="field"><label>CPF (opcional nesta etapa)</label><input name="cpf" value={form.cpf} onChange={updateField} placeholder="000.000.000-00" /></div>
+                <div className="field"><label>Telefone</label><input name="phone" value={form.phone} onChange={updateField} placeholder="(34) 99999-9999" /></div>
+              </>}
+              <div className="field"><label>E-mail</label><input type="email" name="email" value={form.email} onChange={updateField} required placeholder="voce@email.com" /></div>
+              <div className="field"><label>Senha</label><input type="password" name="password" value={form.password} onChange={updateField} required minLength={6} placeholder="Mínimo de 6 caracteres" /></div>
+              <button className="button full" type="submit" disabled={busy || !supabase}>{busy ? "Aguarde..." : mode === "signup" ? "Criar minha conta" : "Entrar"}</button>
+            </form>
+            <p className="small">Se o cadastro exigir confirmação, você receberá um e-mail do Supabase. Seus dados são protegidos pelas regras de acesso do banco.</p>
+          </div>
+        </section>
+      )}
+
+      <section className="section">
+        <div className="section-head"><div><h3>Planos de sócio</h3><p>Modalidades oficiais disponibilizadas pelo clube.</p></div></div>
+        {plans.length ? <div className="grid">{plans.map((plan) => <article className="card" key={plan.id}><h4>{plan.name}</h4><p>{plan.description || "Benefícios definidos pelo clube."}</p><div className="price">{money(plan.monthly_price_cents)}<span className="small"> / mês</span></div><p>Entre na sua conta para acompanhar a adesão.</p></article>)}</div> : <div className="notice">Os planos ainda não foram publicados. Nenhum valor provisório será apresentado como preço oficial.</div>}
+      </section>
+
+      <section className="section">
+        <div className="section-head"><div><h3>Parceiros e benefícios</h3><p>Vantagens oferecidas aos torcedores associados.</p></div></div>
+        {offers.length ? <div className="grid">{offers.map((offer) => <article className="card" key={offer.id}><h4>{offer.title}</h4><p>{offer.description}</p>{offer.terms && <p className="small">{offer.terms}</p>}</article>)}</div> : <div className="notice">Os benefícios dos parceiros aparecerão aqui assim que forem cadastrados e aprovados.</div>}
+      </section>
+
+      <footer className="footer"><span>Sócio Torcedor CAP · Clube Atlético Patrocinense</span><span>Plataforma em implantação. Pagamentos e validação por QR Code ainda não estão ativos.</span></footer>
+    </main>
+  );
+}
