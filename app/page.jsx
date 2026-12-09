@@ -20,6 +20,8 @@ export default function HomePage() {
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState("notice");
   const [form, setForm] = useState({ full_name: "", cpf: "", phone: "", email: "", password: "" });
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
 
   async function loadPublicData() {
     if (!supabase) return;
@@ -34,7 +36,9 @@ export default function HomePage() {
   async function loadAccount(currentUser) {
     if (!supabase || !currentUser) return;
     const { data: profileData } = await supabase.from("profiles").select("full_name,cpf,phone,role,status").eq("id", currentUser.id).maybeSingle();
-    setProfile(profileData || null);
+    const savedName = profileData?.full_name || currentUser.user_metadata?.full_name || "";
+    setProfile({ ...(profileData || {}), full_name: savedName });
+    setNameDraft(savedName);
     const { data: membershipData } = await supabase.from("memberships").select("id,status,starts_at,ends_at,plan_id").eq("member_id", currentUser.id).limit(1).maybeSingle();
     if (membershipData) {
       const { data: planData } = await supabase.from("plans").select("name,monthly_price_cents").eq("id", membershipData.plan_id).maybeSingle();
@@ -128,6 +132,30 @@ export default function HomePage() {
     setBusy(false);
   }
 
+  async function saveMemberName(event) {
+    event.preventDefault();
+    const cleanName = nameDraft.trim();
+    if (!supabase || !cleanName) {
+      setMessageType("error");
+      setMessage("Informe seu nome completo.");
+      return;
+    }
+    setSavingName(true);
+    setMessage("");
+    const { data, error } = await supabase.auth.updateUser({
+      data: { full_name: cleanName }
+    });
+    if (error) {
+      setMessageType("error");
+      setMessage("Não foi possível salvar seu nome. Tente novamente.");
+    } else {
+      setProfile((old) => ({ ...(old || {}), full_name: data.user?.user_metadata?.full_name || cleanName }));
+      setMessageType("success");
+      setMessage("Seu nome foi atualizado com sucesso.");
+    }
+    setSavingName(false);
+  }
+
   async function logout() {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -174,8 +202,19 @@ export default function HomePage() {
         <section className="section" id="painel">
           <div className="dashboard-head">
             <div className="eyebrow">Área do torcedor</div>
-            <h2>Olá, {profile?.full_name || user.email}</h2>
+            <h2>Olá, {profile?.full_name || user.user_metadata?.full_name || "Sócio torcedor"}</h2>
             <p>Bem-vindo à sua área do Sócio Torcedor CAP.</p>
+          </div>
+          <div className="card">
+            <h3>Meu nome</h3>
+            <p>Este é o nome que aparecerá na sua área de sócio.</p>
+            <form onSubmit={saveMemberName}>
+              <div className="field">
+                <label>Nome completo</label>
+                <input value={nameDraft} onChange={(event) => setNameDraft(event.target.value)} required maxLength={120} placeholder="Digite seu nome completo" />
+              </div>
+              <button className="button" type="submit" disabled={savingName || !nameDraft.trim()}>{savingName ? "Salvando..." : "Salvar meu nome"}</button>
+            </form>
           </div>
           <div className="stats">
             <div className="stat"><span>Perfil</span><strong>{role === "admin" ? "Administrador" : role === "merchant" ? "Parceiro" : "Torcedor"}</strong></div>
