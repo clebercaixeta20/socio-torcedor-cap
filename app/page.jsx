@@ -22,6 +22,10 @@ export default function HomePage() {
   const [form, setForm] = useState({ full_name: "", cpf: "", phone: "", email: "", password: "" });
   const [nameDraft, setNameDraft] = useState("");
   const [savingName, setSavingName] = useState(false);
+  const [adminPlans, setAdminPlans] = useState([]);
+  const [planDraft, setPlanDraft] = useState({ name: "", description: "", price: "" });
+  const [editingPlanId, setEditingPlanId] = useState(null);
+  const [savingPlan, setSavingPlan] = useState(false);
 
   async function loadPublicData() {
     if (!supabase) return;
@@ -39,6 +43,13 @@ export default function HomePage() {
     const savedName = profileData?.full_name || currentUser.user_metadata?.full_name || "";
     setProfile({ ...(profileData || {}), full_name: savedName });
     setNameDraft(savedName);
+    if (profileData?.role === "admin") {
+      const { data: allPlans, error: allPlansError } = await supabase
+        .from("plans")
+        .select("id,name,description,monthly_price_cents,active")
+        .order("name");
+      if (!allPlansError) setAdminPlans(allPlans || []);
+    }
     const { data: membershipData } = await supabase.from("memberships").select("id,status,starts_at,ends_at,plan_id").eq("member_id", currentUser.id).limit(1).maybeSingle();
     if (membershipData) {
       const { data: planData } = await supabase.from("plans").select("name,monthly_price_cents").eq("id", membershipData.plan_id).maybeSingle();
@@ -156,6 +167,71 @@ export default function HomePage() {
     setSavingName(false);
   }
 
+  function startPlanEdit(plan) {
+    setEditingPlanId(plan.id);
+    setPlanDraft({
+      name: plan.name || "",
+      description: plan.description || "",
+      price: String((Number(plan.monthly_price_cents) || 0) / 100).replace(".", ",")
+    });
+    setMessage("");
+    document.getElementById("painel-admin")?.scrollIntoView({ behavior: "smooth" });
+  }
+
+  function resetPlanForm() {
+    setEditingPlanId(null);
+    setPlanDraft({ name: "", description: "", price: "" });
+  }
+
+  async function savePlan(event) {
+    event.preventDefault();
+    if (!supabase || role !== "admin") return;
+    const cleanName = planDraft.name.trim();
+    const priceNumber = Number(String(planDraft.price).replace(",", "."));
+    if (!cleanName || !Number.isFinite(priceNumber) || priceNumber < 0) {
+      setMessageType("error");
+      setMessage("Informe o nome do plano e um preço válido.");
+      return;
+    }
+    setSavingPlan(true);
+    setMessage("");
+    const payload = {
+      name: cleanName,
+      description: planDraft.description.trim(),
+      monthly_price_cents: Math.round(priceNumber * 100)
+    };
+    const result = editingPlanId
+      ? await supabase.from("plans").update(payload).eq("id", editingPlanId)
+      : await supabase.from("plans").insert({ ...payload, active: true });
+    if (result.error) {
+      setMessageType("error");
+      setMessage("Não foi possível salvar o plano: " + result.error.message);
+    } else {
+      setMessageType("success");
+      setMessage(editingPlanId ? "Plano atualizado com sucesso." : "Plano criado com sucesso.");
+      resetPlanForm();
+      const { data: allPlans } = await supabase.from("plans").select("id,name,description,monthly_price_cents,active").order("name");
+      setAdminPlans(allPlans || []);
+      await loadPublicData();
+    }
+    setSavingPlan(false);
+  }
+
+  async function togglePlan(plan) {
+    if (!supabase || role !== "admin") return;
+    const { error } = await supabase.from("plans").update({ active: !plan.active }).eq("id", plan.id);
+    if (error) {
+      setMessageType("error");
+      setMessage("Não foi possível alterar o plano: " + error.message);
+      return;
+    }
+    setMessageType("success");
+    setMessage(plan.active ? "Plano desativado. Ele não aparecerá para os torcedores." : "Plano ativado e publicado.");
+    const { data: allPlans } = await supabase.from("plans").select("id,name,description,monthly_price_cents,active").order("name");
+    setAdminPlans(allPlans || []);
+    await loadPublicData();
+  }
+
   async function logout() {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -228,7 +304,27 @@ export default function HomePage() {
             </div>
           </div>
           {(role === "merchant" || role === "admin") && <div className="section"><div className="section-head"><div><h3>Área do parceiro</h3><p>Espaço reservado para estabelecimentos parceiros.</p></div></div><div className="notice">Seu perfil possui acesso de parceiro. O cadastro de ofertas e a validação de benefícios serão liberados após a configuração das permissões de segurança.</div></div>}
-          {role === "admin" && <div className="section"><div className="section-head"><div><h3>Painel administrativo</h3><p>Gestão do programa.</p></div></div><div className="notice">O painel administrativo será ativado após a implantação das permissões exclusivas de administrador e dos controles de auditoria.</div></div>}
+          {role === "admin" && <div className="section" id="painel-admin">
+            <div className="section-head"><div><h3>Painel administrativo</h3><p>Cadastre e mantenha os planos oficiais do Sócio Torcedor.</p></div></div>
+            <div className="card">
+              <h4>{editingPlanId ? "Editar plano" : "Criar novo plano"}</h4>
+              <form onSubmit={savePlan}>
+                <div className="field"><label>Nome do plano</label><input value={planDraft.name} onChange={(event) => setPlanDraft((old) => ({ ...old, name: event.target.value }))} required maxLength={80} placeholder="Ex.: Sócio Grená" /></div>
+                <div className="field"><label>Descrição e benefícios</label><textarea value={planDraft.description} onChange={(event) => setPlanDraft((old) => ({ ...old, description: event.target.value }))} rows={3} maxLength={1000} placeholder="Descreva os benefícios deste plano" /></div>
+                <div className="field"><label>Mensalidade (R$)</label><input inputMode="decimal" value={planDraft.price} onChange={(event) => setPlanDraft((old) => ({ ...old, price: event.target.value }))} required placeholder="Ex.: 49,90" /></div>
+                <div className="top-actions"><button className="button" type="submit" disabled={savingPlan}>{savingPlan ? "Salvando..." : editingPlanId ? "Salvar alterações" : "Cadastrar plano"}</button>{editingPlanId && <button className="button secondary" type="button" onClick={resetPlanForm}>Cancelar edição</button>}</div>
+              </form>
+            </div>
+            <div className="section">
+              <div className="section-head"><div><h3>Planos cadastrados</h3><p>Planos inativos ficam ocultos para os torcedores.</p></div></div>
+              {adminPlans.length ? <div className="list">{adminPlans.map((plan) => <div className="list-item" key={plan.id}>
+                <strong>{plan.name} · {money(plan.monthly_price_cents)}</strong>
+                <p>{plan.description || "Sem descrição."}</p>
+                <p><b>{plan.active ? "Ativo — visível ao público" : "Inativo — oculto ao público"}</b></p>
+                <div className="top-actions"><button className="button secondary" type="button" onClick={() => startPlanEdit(plan)}>Editar</button><button className="button secondary" type="button" onClick={() => togglePlan(plan)}>{plan.active ? "Desativar" : "Ativar"}</button></div>
+              </div>)}</div> : <div className="notice">Nenhum plano cadastrado. Use o formulário acima para criar o primeiro.</div>}
+            </div>
+          </div>}
         </section>
       ) : (
         <section className="auth-wrap section" id="acesso">
