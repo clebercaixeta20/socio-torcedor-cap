@@ -195,11 +195,19 @@ export default function HomePage() {
     }
     setSavingPlan(true);
     setMessage("");
-    const payload = {
-      name: cleanName,
-      description: planDraft.description.trim(),
-      monthly_price_cents: Math.round(priceNumber * 100)
-    };
+    const slug = cleanName
+  .toLowerCase()
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^a-z0-9]+/g, "-")
+  .replace(/^-|-$/g, "");
+
+const payload = {
+  name: cleanName,
+  slug,
+  description: planDraft.description.trim(),
+  monthly_price_cents: Math.round(priceNumber * 100)
+};
     const result = editingPlanId
       ? await supabase.from("plans").update(payload).eq("id", editingPlanId)
       : await supabase.from("plans").insert({ ...payload, active: true });
