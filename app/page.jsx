@@ -325,7 +325,29 @@ const payload = {
       Escolher outro plano
     </button>
   </div>
-)}          
+)} 
+          {selectedPlan && !membership && (
+  <div className="card" style={{ marginBottom: "20px" }}>
+    <div className="eyebrow">Sua escolha</div>
+    <h3>Plano selecionado: {selectedPlan.name}</h3>
+    <div className="price">
+      {money(selectedPlan.monthly_price_cents)}
+      <span className="small"> / mês</span>
+    </div>
+    <p>{selectedPlan.description}</p>
+    <p>Confira sua escolha antes de continuar com a adesão.</p>
+    <button
+      className="button secondary"
+      type="button"
+      onClick={() => {
+        setSelectedPlan(null);
+        document.getElementById("acesso")?.scrollIntoView({ behavior: "smooth" });
+      }}
+    >
+      Escolher outro plano
+    </button>
+  </div>
+)}
           <div className="stats">
             <div className="stat"><span>Perfil</span><strong>{role === "admin" ? "Administrador" : role === "merchant" ? "Parceiro" : "Torcedor"}</strong></div>
             <div className="stat"><span>Status da conta</span><strong>{profile?.status || "Em cadastro"}</strong></div>
