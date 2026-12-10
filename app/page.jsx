@@ -13,6 +13,7 @@ export default function HomePage() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [plans, setPlans] = useState([]);
+  const [selectedPlan, setSelectedPlan] = useState(null);
   const [offers, setOffers] = useState([]);
   const [membership, setMembership] = useState(null);
   const [mode, setMode] = useState("login");
