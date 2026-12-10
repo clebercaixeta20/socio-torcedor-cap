@@ -361,7 +361,38 @@ const payload = {
 
       <section className="section">
         <div className="section-head"><div><h3>Planos de sócio</h3><p>Modalidades oficiais disponibilizadas pelo clube.</p></div></div>
-        {plans.length ? <div className="grid">{plans.map((plan) => <article className="card" key={plan.id}><h4>{plan.name}</h4><p>{plan.description || "Benefícios definidos pelo clube."}</p><div className="price">{money(plan.monthly_price_cents)}<span className="small"> / mês</span></div><p>Entre na sua conta para acompanhar a adesão.</p></article>)}</div> : <div className="notice">Os planos ainda não foram publicados. Nenhum valor provisório será apresentado como preço oficial.</div>}
+       {plans.length ? (
+  <div className="grid">
+    {plans.map((plan) => (
+      <article className="card" key={plan.id}>
+        <h4>{plan.name}</h4>
+        <p>{plan.description || "Benefícios definidos pelo clube."}</p>
+        <div className="price">
+          {money(plan.monthly_price_cents)}
+          <span className="small"> / mês</span>
+        </div>
+        <button
+          className="button full"
+          type="button"
+          onClick={() => {
+            setSelectedPlan(plan);
+            document.getElementById(user ? "painel" : "acesso")?.scrollIntoView({ behavior: "smooth" });
+            if (!user) {
+              setMessage("Plano " + plan.name + " selecionado! Entre ou crie sua conta para continuar.");
+              setMessageType("notice");
+            }
+          }}
+        >
+          ASSINAR PLANO
+        </button>
+      </article>
+    ))}
+  </div>
+) : (
+  <div className="notice">
+    Os planos ainda não foram publicados.
+  </div>
+)}
       </section>
 
       <section className="section">
